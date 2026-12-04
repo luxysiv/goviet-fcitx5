@@ -171,7 +171,20 @@ Android thêm `nativeLibraryDir` của plugin vào `FCITX_ADDON_DIRS` và đọc
   các tuỳ chọn, grapheme cluster (emoji, cờ, ZWJ, skin tone, keycap).
 - **C ABI**: được giữ mỏng để addon C++ không phải biết gì về nội bộ Rust.
 
-## 6. Giấy phép
+## 6. CI và phát hành
+
+- `.github/workflows/rust.yml` chạy `cargo test` cho mọi push/PR.
+- `.github/workflows/release.yml`:
+  - checkout `fcitx5-android` ở tag `FCITX5_REF` (mặc định `0.1.3`);
+  - chép module bằng `scripts/bootstrap.sh`;
+  - cài Rust Android targets, Java 17, Android SDK + CMake 3.31.6;
+  - chạy test Rust, build `:plugin:goviet:assembleRelease`;
+  - ký APK bằng secret `SIGN_KEY_*` (nếu có) rồi tạo GitHub Release khi
+    push tag `v*`.
+- Bản build thủ công (`workflow_dispatch`) chỉ upload artifact, không tạo
+  Release.
+
+## 7. Giấy phép
 
 Toàn bộ repo theo AGPL-3.0-or-later, kế thừa GoViet. Các phần tham khảo từ
 `fcitx5-android` (LGPL-2.1-or-later) và `fcitx5-unikey`
