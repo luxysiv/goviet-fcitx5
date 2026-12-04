@@ -1,0 +1,13 @@
+[Addon]
+Name=GoViet
+Comment=Vietnamese Telex input method
+Category=InputMethod
+Version=@PROJECT_VERSION@
+Enabled=True
+Library=libgoviet
+Type=SharedLibrary
+OnDemand=True
+Configurable=True
+
+[Addon/Dependencies]
+0=core:@REQUIRED_FCITX_VERSION@

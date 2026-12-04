@@ -1,0 +1,5 @@
+[InputMethod]
+Name=GoViet
+LangCode=vi
+Addon=goviet
+Configurable=True

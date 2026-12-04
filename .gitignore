@@ -1,0 +1,20 @@
+# Rust
+/engine/target/
+**/*.rs.bk
+
+# Gradle / Android
+.gradle/
+build/
+/local.properties
+/.idea/
+*.iml
+*.apk
+*.aab
+.cxx/
+
+# Generated plugin assets
+/src/main/assets/
+
+# Editors / OS
+.DS_Store
+*.swp

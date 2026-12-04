@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name_debug">GoViet (Debug)</string>
+    <string name="app_name_release">GoViet</string>
+    <string name="description">GoViet Vietnamese Telex engine for Fcitx5</string>
+</resources>
