@@ -25,6 +25,21 @@ một ứng dụng bàn phím độc lập:
   preedit.
 - Không có quyền mạng, không thu thập dữ liệu.
 
+## Tải APK
+
+APK được build tự động và đăng ở trang
+[**Releases**](https://github.com/luxysiv/goviet-fcitx5/releases). Chọn đúng
+kiến trúc:
+
+| APK | Dùng cho |
+| --- | --- |
+| `...-arm64-v8a-release.apk` | Hầu hết điện thoại hiện nay |
+| `...-armeabi-v7a-release.apk` | Máy cũ 32-bit |
+| `...-x86_64-release.apk` | Emulator / Chromebook |
+| `...-x86-release.apk` | Emulator 32-bit |
+
+Cài APK rồi mở **Fcitx5 for Android → Bàn phím → GoViet** để bật.
+
 ## Kiến trúc
 
 ```
@@ -46,6 +61,9 @@ Chi tiết xem [`docs/architecture.md`](docs/architecture.md).
 
 ```
 .
+├── .github/workflows/
+│   ├── rust.yml            # test lõi Rust
+│   └── release.yml         # build APK + GitHub Release
 ├── engine/                 # crate Rust goviet-core + C ABI
 │   ├── include/goviet.h
 │   ├── src/
@@ -55,7 +73,8 @@ Chi tiết xem [`docs/architecture.md`](docs/architecture.md).
 │   ├── cpp/                # addon C++ + CMake + file .conf
 │   └── res/                # plugin.xml, strings
 ├── scripts/
-│   └── bootstrap.sh        # chép module vào cây fcitx5-android
+│   ├── bootstrap.sh        # chép module vào cây fcitx5-android
+│   └── test-engine.sh
 ├── docs/
 ├── build.gradle.kts
 └── LICENSE                 # AGPL-3.0-or-later
@@ -115,6 +134,50 @@ include(":plugin:goviet")
 ```
 
 3. Build như trên.
+
+## Release tự động (GitHub Actions)
+
+Workflow [`.github/workflows/release.yml`](.github/workflows/release.yml)
+clone `fcitx5-android` (mặc định bản **0.1.3**, đổi ở biến `FCITX5_REF`),
+chép plugin vào, build cả 4 ABI, ký APK rồi tạo GitHub Release.
+
+### Phát hành bản mới
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Khi tag bắt đầu bằng `v`, workflow sẽ:
+
+1. chạy toàn bộ test Rust;
+2. build `:plugin:goviet:assembleRelease`;
+3. tạo Release với 4 APK đính kèm.
+
+Có thể vào tab **Actions → Release plugin → Run workflow** để build thử mà
+không tạo Release (APK nằm trong mục *Artifacts* của lần chạy).
+
+### Ký APK
+
+Mặc định workflow dùng **khoá tạm thời** để APK vẫn cài được, nhưng mỗi lần
+build là một khoá khác nhau — muốn cập nhật thì phải gỡ bản cũ. Để giữ nguyên
+chữ ký giữa các bản phát hành, tạo keystore và thêm 3 secret trong
+**Settings → Secrets and variables → Actions**:
+
+```bash
+keytool -genkeypair -v -keystore goviet.jks -alias goviet \
+  -keyalg RSA -keysize 2048 -validity 10000
+base64 -w0 goviet.jks   # dán vào secret SIGN_KEY_BASE64
+```
+
+| Secret | Nội dung |
+| --- | --- |
+| `SIGN_KEY_BASE64` | keystore đã mã hoá base64 |
+| `SIGN_KEY_PWD` | mật khẩu keystore (và key) |
+| `SIGN_KEY_ALIAS` | alias, ví dụ `goviet` |
+
+Khi đã có đủ secret, workflow ký bằng khoá của bạn và không còn cảnh báo
+"khoá tạm thời" trong release notes.
 
 ## Phát triển lõi Rust
 

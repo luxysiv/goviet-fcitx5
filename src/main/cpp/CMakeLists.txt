@@ -108,6 +108,11 @@ add_fcitx5_addon(goviet goviet-im.cpp)
 add_dependencies(goviet goviet_core_build)
 target_compile_features(goviet PRIVATE cxx_std_20)
 target_link_libraries(goviet PRIVATE Fcitx5::Core Fcitx5::Config goviet_core)
+if(ANDROID)
+    # Rust's std references libdl (and liblog through panic_abort); make the
+    # native dependencies explicit for the final shared-library link.
+    target_link_libraries(goviet PRIVATE dl log)
+endif()
 target_include_directories(goviet PRIVATE "${GOVIET_HEADER_DIR}")
 
 configure_file(goviet-addon.conf.in

@@ -1,0 +1,187 @@
+name: Release plugin
+
+# Push a tag like v0.1.0 to build the plugin APKs and publish a GitHub Release.
+# Run the workflow manually to build the APKs without publishing anything.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # fcitx5-android release this plugin is built against.
+  # Bump it when a new fcitx5-android release is out.
+  FCITX5_REF: "0.1.3"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - name: Checkout fcitx5-android
+        uses: actions/checkout@v5
+        with:
+          repository: fcitx5-android/fcitx5-android
+          ref: ${{ env.FCITX5_REF }}
+          path: fcitx5-android
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Checkout GoViet plugin
+        uses: actions/checkout@v5
+        with:
+          path: goviet
+
+      - name: Determine version
+        id: version
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="0.1.0-ci.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "name=${version}" >> "$GITHUB_OUTPUT"
+          echo "Building GoViet plugin ${version}"
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: "cmake;3.31.6"
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y extra-cmake-modules gettext
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      - name: Add plugin to fcitx5-android tree
+        run: ./goviet/scripts/bootstrap.sh ./fcitx5-android
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fcitx5-android/plugin/goviet/engine
+          cache-on-failure: true
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Prepare signing key
+        id: signing
+        shell: bash
+        env:
+          SIGN_KEY_BASE64: ${{ secrets.SIGN_KEY_BASE64 }}
+          SIGN_KEY_PWD: ${{ secrets.SIGN_KEY_PWD }}
+          SIGN_KEY_ALIAS: ${{ secrets.SIGN_KEY_ALIAS }}
+        run: |
+          keystore="$RUNNER_TEMP/goviet-release.keystore"
+          if [[ -n "${SIGN_KEY_BASE64}" ]]; then
+            if [[ -z "${SIGN_KEY_PWD}" || -z "${SIGN_KEY_ALIAS}" ]]; then
+              echo "::error::SIGN_KEY_BASE64 is set but SIGN_KEY_PWD/SIGN_KEY_ALIAS are missing"
+              exit 1
+            fi
+            echo "${SIGN_KEY_BASE64}" | base64 -d > "${keystore}"
+            echo "SIGN_KEY_PWD=${SIGN_KEY_PWD}" >> "$GITHUB_ENV"
+            echo "SIGN_KEY_ALIAS=${SIGN_KEY_ALIAS}" >> "$GITHUB_ENV"
+            echo "ephemeral=false" >> "$GITHUB_OUTPUT"
+          else
+            # No repository secret configured: use a throwaway key so the APK
+            # is still installable. Updates will need a reinstall.
+            keytool -genkeypair -keystore "${keystore}" -alias goviet \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass goviet-ci -keypass goviet-ci \
+              -dname "CN=GoViet CI, O=GoViet, C=VN"
+            echo "SIGN_KEY_PWD=goviet-ci" >> "$GITHUB_ENV"
+            echo "SIGN_KEY_ALIAS=goviet" >> "$GITHUB_ENV"
+            echo "ephemeral=true" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Ephemeral signing key::SIGN_KEY_BASE64 is not configured; the APK is signed with a throwaway key and future updates will require uninstalling the old version."
+          fi
+          echo "SIGN_KEY_FILE=${keystore}" >> "$GITHUB_ENV"
+
+      - name: Run Rust tests
+        run: cargo test --locked --manifest-path fcitx5-android/plugin/goviet/engine/Cargo.toml
+
+      - name: Build release APKs
+        working-directory: fcitx5-android
+        env:
+          BUILD_VERSION_NAME: ${{ steps.version.outputs.name }}
+        run: ./gradlew :plugin:goviet:assembleRelease --no-daemon --stacktrace
+
+      - name: Collect APKs
+        shell: bash
+        run: |
+          mkdir -p dist
+          find fcitx5-android/plugin/goviet/build/outputs/apk/release \
+            -maxdepth 1 -name '*.apk' -exec cp -v {} dist/ \;
+          test -n "$(ls -A dist)" || { echo "::error::No APK was produced"; exit 1; }
+          ls -lh dist
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: goviet-apk-${{ steps.version.outputs.name }}
+          path: dist/*.apk
+          if-no-files-found: error
+
+      - name: Prepare release notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.name }}
+          EPHEMERAL: ${{ steps.signing.outputs.ephemeral }}
+        run: |
+          {
+            echo "## GoViet cho Fcitx5 ${VERSION}"
+            echo ""
+            echo "Plugin bộ gõ tiếng Việt **GoViet** (Telex) cho [Fcitx5 for Android](https://github.com/fcitx5-android/fcitx5-android)."
+            echo ""
+            echo "### Cài đặt"
+            echo ""
+            echo "1. Cài **Fcitx5 for Android** ${FCITX5_REF} (hoặc mới hơn)."
+            echo "2. Chọn APK đúng với kiến trúc máy:"
+            echo "   - \`arm64-v8a\` — hầu hết điện thoại hiện nay"
+            echo "   - \`armeabi-v7a\` — máy cũ 32-bit"
+            echo "   - \`x86_64\` / \`x86\` — emulator hoặc Chromebook"
+            echo "3. Cài APK, mở Fcitx5 for Android → **Bàn phím** → bật **GoViet**."
+            echo ""
+            echo "### Tính năng"
+            echo ""
+            echo "- Telex đầy đủ: dấu thanh, \`ă â ê ô ơ ư đ\`, \`ươ\`, \`uyê\`, \`oă\`..."
+            echo "- Backspace theo grapheme cluster (emoji, cờ, ZWJ, dấu kết hợp)."
+            echo "- Tuỳ chọn: tắt tiếng Việt, \`w\` thường, đặt dấu cũ, nhận lại từ xung quanh."
+          } > "$RUNNER_TEMP/release-notes.md"
+          if [[ "${EPHEMERAL}" == "true" ]]; then
+            {
+              echo ""
+              echo "> [!WARNING]"
+              echo "> Bản build này dùng **khoá ký tạm thời** vì repo chưa cấu hình"
+              echo "> \`SIGN_KEY_BASE64\`. Lần cập nhật sau sẽ cần gỡ bản cũ trước khi cài."
+            } >> "$RUNNER_TEMP/release-notes.md"
+          fi
+
+      - name: Create GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.apk
+          body_path: ${{ runner.temp }}/release-notes.md
+          fail_on_unmatched_files: true
